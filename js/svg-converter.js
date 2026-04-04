@@ -283,14 +283,18 @@
       return parts.join(' ');
     }
 
-    // Helper: apply current transform as an SVG attribute string
+    // Y-flip matrix: converts PDF coords (Y-up) to SVG coords (Y-down)
+    var flipMatrix = [1, 0, 0, -1, 0, height];
+
+    // Helper: combine current CTM with Y-flip and return SVG transform attribute
     function transformAttr() {
-      var m = state.transform;
+      var combined = multiplyMatrix(flipMatrix, state.transform);
       // Skip identity matrix
-      if (m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1 && m[4] === 0 && m[5] === 0) {
+      if (combined[0] === 1 && combined[1] === 0 && combined[2] === 0 && combined[3] === 1 &&
+          combined[4] === 0 && combined[5] === 0) {
         return '';
       }
-      return ' transform="' + matrixToCSS(m) + '"';
+      return ' transform="' + matrixToCSS(combined) + '"';
     }
 
     // Helper: apply pending clip path and return clip-path attribute
@@ -302,14 +306,22 @@
     }
 
     // Helper: resolve pending clip (called before paint operations)
+    // Clip-path contents need the same Y-flip + CTM transform applied,
+    // since elements are no longer inside a Y-flip group.
     function resolvePendingClip() {
       if (pendingClip !== null && pendingClipPath) {
         clipIdCounter++;
         var clipId = 'clip-p' + (pageIndex + 1) + '-' + clipIdCounter;
         var clipRule = pendingClip === 'evenodd' ? ' clip-rule="evenodd"' : '';
+        var combined = multiplyMatrix(flipMatrix, state.transform);
+        var clipTf = '';
+        if (!(combined[0] === 1 && combined[1] === 0 && combined[2] === 0 && combined[3] === 1 &&
+              combined[4] === 0 && combined[5] === 0)) {
+          clipTf = ' transform="' + matrixToCSS(combined) + '"';
+        }
         defs.push(
-          '<clipPath id="' + clipId + '">' +
-          '<path d="' + pendingClipPath + '"' + clipRule + '/>' +
+          '<clipPath id="' + clipId + '" clipPathUnits="userSpaceOnUse">' +
+          '<path d="' + pendingClipPath + '"' + clipRule + clipTf + '/>' +
           '</clipPath>'
         );
         activeClipId = clipId;
@@ -884,13 +896,11 @@
 
       resolvePendingClip();
 
-      // Compute the full transform: page transform * text matrix
+      // Compute the full transform: page CTM * text matrix
       var fullMatrix = multiplyMatrix(state.transform, state.textMatrix);
 
-      // Convert from PDF coords (bottom-left) to SVG coords (top-left)
-      // The root group applies scale(1,-1) translate(0,-H), which combined is [1,0,0,-1,0,H]
-      // To place text OUTSIDE the flipped group, pre-apply the flip to the text matrix:
-      // [a, -b, c, -d, e, H-f]  (this makes text render right-side up)
+      // Convert position from PDF coords (Y-up) to SVG coords (Y-down)
+      // but keep text orientation upright (don't flip the glyph rendering)
       var svgMatrix = [
         fullMatrix[0], -fullMatrix[1],
         -fullMatrix[2], fullMatrix[3],
@@ -1012,7 +1022,7 @@
         if (!tcItem.str || tcItem.str.trim() === '') continue;
 
         // textContent items have a transform [scaleX, skewY, skewX, scaleY, tx, ty]
-        // These are already in PDF coordinates, convert to SVG coords
+        // Convert position to SVG coords but keep text upright
         var tcMatrix = tcItem.transform || [1, 0, 0, 1, 0, 0];
         var svgTcMatrix = [
           tcMatrix[0], -tcMatrix[1],
@@ -1048,9 +1058,7 @@
       ' viewBox="0 0 ' + r(width) + ' ' + r(height) + '"' +
       ' width="' + r(width) + 'px" height="' + r(height) + 'px">\n' +
       defsBlock +
-      '  <g transform="scale(1,-1) translate(0,-' + r(height) + ')">\n    ' +
-      svgContent + '\n' +
-      '  </g>\n' +
+      '  <g>\n    ' + svgContent + '\n  </g>\n' +
       (textContent ? '  <g>\n    ' + textContent + '\n  </g>\n' : '') +
       '</svg>';
 
