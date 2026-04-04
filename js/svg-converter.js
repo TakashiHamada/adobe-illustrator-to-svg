@@ -178,13 +178,14 @@
     var currentPath = '';
 
     // SVG element accumulation
-    var elements = [];     // finished SVG element strings
+    var elements = [];     // finished SVG element strings (paths, inside flipped group)
+    var textElements = []; // text SVG elements (outside flipped group, manually coord-converted)
     var defs = [];         // <defs> content (clip paths, etc.)
     var clipIdCounter = 0;
     var activeClipId = null;  // currently applied clip-path id
 
     // Track open <g> elements for save/restore nesting
-    var groupStack = [];   // stack of {hasGroup: bool} to track when we opened a <g>
+    var groupStack = [];   // stack of {clipId} to track clip state
 
     // Pending clip: set by clip/eoClip operators, applied on next paint operator
     var pendingClip = null;  // null | 'nonzero' | 'evenodd'
@@ -192,7 +193,6 @@
 
     // Text state
     var inTextBlock = false;
-    var textElements = [];
 
     // Helper: log a message (collected in logs array, app.js will forward to Logger)
     function log(level, message, details) {
@@ -486,7 +486,10 @@
           break;
 
         case 'setFillColor':
-          if (args.length >= 3) {
+          if (args.length >= 4) {
+            var fc4 = cmykToRgb(args[0], args[1], args[2], args[3]);
+            state.fillColor = rgbToHex(fc4.r, fc4.g, fc4.b);
+          } else if (args.length >= 3) {
             state.fillColor = rgbToHex(args[0] * 255, args[1] * 255, args[2] * 255);
           } else if (args.length >= 1) {
             var gfc = Math.round(args[0] * 255);
@@ -495,11 +498,40 @@
           break;
 
         case 'setStrokeColor':
-          if (args.length >= 3) {
+          if (args.length >= 4) {
+            var sc4 = cmykToRgb(args[0], args[1], args[2], args[3]);
+            state.strokeColor = rgbToHex(sc4.r, sc4.g, sc4.b);
+          } else if (args.length >= 3) {
             state.strokeColor = rgbToHex(args[0] * 255, args[1] * 255, args[2] * 255);
           } else if (args.length >= 1) {
             var gsc = Math.round(args[0] * 255);
             state.strokeColor = rgbToHex(gsc, gsc, gsc);
+          }
+          break;
+
+        case 'setFillColorN':
+          // SCN operator - used for ICC-based, spot colors, patterns
+          if (args.length >= 4) {
+            var fcn4 = cmykToRgb(args[0], args[1], args[2], args[3]);
+            state.fillColor = rgbToHex(fcn4.r, fcn4.g, fcn4.b);
+          } else if (args.length >= 3) {
+            state.fillColor = rgbToHex(args[0] * 255, args[1] * 255, args[2] * 255);
+          } else if (args.length >= 1 && typeof args[0] === 'number') {
+            var gfcn = Math.round(args[0] * 255);
+            state.fillColor = rgbToHex(gfcn, gfcn, gfcn);
+          }
+          break;
+
+        case 'setStrokeColorN':
+          // SCN operator for stroke
+          if (args.length >= 4) {
+            var scn4 = cmykToRgb(args[0], args[1], args[2], args[3]);
+            state.strokeColor = rgbToHex(scn4.r, scn4.g, scn4.b);
+          } else if (args.length >= 3) {
+            state.strokeColor = rgbToHex(args[0] * 255, args[1] * 255, args[2] * 255);
+          } else if (args.length >= 1 && typeof args[0] === 'number') {
+            var gscn = Math.round(args[0] * 255);
+            state.strokeColor = rgbToHex(gscn, gscn, gscn);
           }
           break;
 
@@ -520,7 +552,7 @@
                 case 'CA': state.strokeOpacity = gval; break;
                 case 'ca': state.fillOpacity = gval; break;
                 case 'BM':
-                  if (gval !== 'Normal' && gval !== 'normal') {
+                  if (gval !== 'Normal' && gval !== 'normal' && gval !== 'source-over') {
                     log('warning', '未対応のブレンドモード: ' + gval);
                   }
                   break;
@@ -650,6 +682,29 @@
           }
           break;
 
+        // ----- Form XObjects (embedded content) -----
+        case 'paintFormXObjectBegin':
+          stateStack.push(cloneState(state));
+          groupStack.push({ clipId: activeClipId });
+          if (args && args.length >= 2) {
+            // args[0] = matrix, args[1] = bbox
+            var fMatrix = args[0];
+            if (Array.isArray(fMatrix) && fMatrix.length >= 6) {
+              state.transform = multiplyMatrix(state.transform, fMatrix);
+            }
+          }
+          break;
+
+        case 'paintFormXObjectEnd':
+          if (stateStack.length > 0) {
+            state = stateStack.pop();
+          }
+          if (groupStack.length > 0) {
+            var prevFormGroup = groupStack.pop();
+            activeClipId = prevFormGroup.clipId;
+          }
+          break;
+
         case 'setCharSpacing':
         case 'setWordSpacing':
         case 'setHScale':
@@ -704,16 +759,26 @@
       // Compute the full transform: page transform * text matrix
       var fullMatrix = multiplyMatrix(state.transform, state.textMatrix);
 
+      // Convert from PDF coords (bottom-left) to SVG coords (top-left)
+      // The root group applies scale(1,-1) translate(0,-H), which combined is [1,0,0,-1,0,H]
+      // To place text OUTSIDE the flipped group, pre-apply the flip to the text matrix:
+      // [a, -b, c, -d, e, H-f]  (this makes text render right-side up)
+      var svgMatrix = [
+        fullMatrix[0], -fullMatrix[1],
+        -fullMatrix[2], fullMatrix[3],
+        fullMatrix[4], height - fullMatrix[5]
+      ];
+
       var escaped = escapeXml(text);
       var el = '<text' +
         ' font-family="' + escapeXml(state.fontFamily) + '"' +
-        ' font-size="' + r(state.fontSize) + '"' +
+        ' font-size="' + r(Math.abs(state.fontSize)) + '"' +
         ' fill="' + state.fillColor + '"' +
         (state.fillOpacity < 1 ? ' fill-opacity="' + r(state.fillOpacity) + '"' : '') +
-        ' transform="' + matrixToCSS(fullMatrix) + '"' +
+        ' transform="' + matrixToCSS(svgMatrix) + '"' +
         applyClip() +
         '>' + escaped + '</text>';
-      elements.push(el);
+      textElements.push(el);
 
       // Advance text position (approximate: width = fontSize * charCount * 0.5)
       var advance = text.length * state.fontSize * 0.5;
@@ -780,6 +845,36 @@
     }
 
     // -------------------------------------------------------------------------
+    // Fallback: use pdf.js textContent if operator-based text extraction failed
+    // -------------------------------------------------------------------------
+
+    if (textElements.length === 0 && pageData.textContent && pageData.textContent.items) {
+      var items = pageData.textContent.items;
+      for (var ti = 0; ti < items.length; ti++) {
+        var tcItem = items[ti];
+        if (!tcItem.str || tcItem.str.trim() === '') continue;
+
+        // textContent items have a transform [scaleX, skewY, skewX, scaleY, tx, ty]
+        // These are already in PDF coordinates, convert to SVG coords
+        var tcMatrix = tcItem.transform || [1, 0, 0, 1, 0, 0];
+        var svgTcMatrix = [
+          tcMatrix[0], -tcMatrix[1],
+          -tcMatrix[2], tcMatrix[3],
+          tcMatrix[4], height - tcMatrix[5]
+        ];
+
+        textElements.push(
+          '<text' +
+          ' font-family="sans-serif"' +
+          ' font-size="' + r(Math.abs(tcMatrix[3]) || Math.abs(tcMatrix[0]) || 12) + '"' +
+          ' fill="#000000"' +
+          ' transform="' + matrixToCSS(svgTcMatrix) + '"' +
+          '>' + escapeXml(tcItem.str) + '</text>'
+        );
+      }
+    }
+
+    // -------------------------------------------------------------------------
     // Assemble the final SVG
     // -------------------------------------------------------------------------
 
@@ -789,6 +884,7 @@
     }
 
     var svgContent = elements.join('\n    ');
+    var textContent = textElements.join('\n    ');
 
     var svg =
       '<svg xmlns="http://www.w3.org/2000/svg"' +
@@ -798,6 +894,7 @@
       '  <g transform="scale(1,-1) translate(0,-' + r(height) + ')">\n    ' +
       svgContent + '\n' +
       '  </g>\n' +
+      (textContent ? '  <g>\n    ' + textContent + '\n  </g>\n' : '') +
       '</svg>';
 
     return svg;
