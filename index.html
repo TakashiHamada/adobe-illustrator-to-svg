@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI to SVG Converter</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  </script>
+</head>
+<body>
+
+  <!-- Header -->
+  <header id="app-header">
+    <div class="header-left">
+      <i class="fas fa-exchange-alt header-icon"></i>
+      <span class="header-title">AI → SVG Converter</span>
+    </div>
+    <div class="header-right">
+      <button id="help-btn" class="icon-btn" title="変換対応状況を表示">
+        <i class="fas fa-circle-info"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main id="main-content">
+
+    <!-- Screen 1: Upload -->
+    <div id="upload-screen" class="screen active">
+      <div id="drop-zone">
+        <i class="fas fa-file-import drop-icon"></i>
+        <h2 class="drop-title">Adobe Illustrator → SVG 変換</h2>
+        <p class="drop-subtitle">Drag &amp; drop .ai file or click to select</p>
+        <p class="drop-note">Maximum 500MB</p>
+        <input type="file" id="file-input" accept=".ai" hidden>
+      </div>
+
+      <div id="capability-info" class="capability-panel">
+        <h3 class="capability-title">変換対応状況</h3>
+        <div class="capability-grid">
+          <div class="capability-section">
+            <div class="capability-header">
+              <span class="badge badge-success"><i class="fas fa-check-circle"></i> 高精度</span>
+            </div>
+            <ul class="capability-list">
+              <li>パス・シェイプ</li>
+              <li>塗り・線の色</li>
+              <li>アウトライン化テキスト</li>
+              <li>CMYK→RGB変換</li>
+            </ul>
+          </div>
+          <div class="capability-section">
+            <div class="capability-header">
+              <span class="badge badge-warning"><i class="fas fa-exclamation-triangle"></i> 中程度</span>
+            </div>
+            <ul class="capability-list">
+              <li>ライブテキスト(フォント依存)</li>
+              <li>グラデーション(線形・放射)</li>
+              <li>クリッピングマスク</li>
+              <li>複数ページ</li>
+            </ul>
+          </div>
+          <div class="capability-section">
+            <div class="capability-header">
+              <span class="badge badge-error"><i class="fas fa-times-circle"></i> 非対応</span>
+            </div>
+            <ul class="capability-list">
+              <li>フィルター・エフェクト</li>
+              <li>ブレンドモード</li>
+              <li>パターン塗り</li>
+              <li>メッシュグラデーション</li>
+            </ul>
+          </div>
+        </div>
+        <p class="capability-note">
+          <i class="fas fa-info-circle"></i>
+          PDF互換データを含む.aiファイルのみ変換可能です (Illustrator CS以降のデフォルト設定)
+        </p>
+      </div>
+    </div>
+
+    <!-- Screen 2: Converting -->
+    <div id="converting-screen" class="screen">
+      <div class="converting-content">
+        <div class="spinner"></div>
+        <div class="progress-track">
+          <div id="progress-bar" class="progress-fill"></div>
+        </div>
+        <p id="converting-status" class="converting-status">変換中...</p>
+        <button id="cancel-btn" class="btn btn-secondary">
+          <i class="fas fa-times"></i> キャンセル
+        </button>
+      </div>
+    </div>
+
+    <!-- Screen 3: Result -->
+    <div id="result-screen" class="screen">
+      <div class="result-layout">
+        <!-- Preview Area -->
+        <div class="preview-area">
+          <div class="preview-toolbar">
+            <div class="toolbar-group">
+              <button id="zoom-in-btn" class="icon-btn" title="ズームイン">
+                <i class="fas fa-search-plus"></i>
+              </button>
+              <button id="zoom-out-btn" class="icon-btn" title="ズームアウト">
+                <i class="fas fa-search-minus"></i>
+              </button>
+              <button id="fit-view-btn" class="icon-btn" title="フィット表示">
+                <i class="fas fa-expand"></i>
+              </button>
+              <span class="toolbar-separator"></span>
+              <button id="toggle-canvas-btn" class="icon-btn" title="Canvas比較表示 (pdf.jsレンダリング)">
+                <i class="fas fa-columns"></i>
+              </button>
+            </div>
+            <div class="toolbar-group" id="page-selector-group" style="display:none;">
+              <button id="prev-page-btn" class="icon-btn" title="前のページ">
+                <i class="fas fa-chevron-left"></i>
+              </button>
+              <span id="page-indicator" class="page-indicator">1 / 1</span>
+              <button id="next-page-btn" class="icon-btn" title="次のページ">
+                <i class="fas fa-chevron-right"></i>
+              </button>
+            </div>
+          </div>
+          <div class="preview-split">
+            <div id="svg-preview" class="svg-preview-container">
+              <div class="preview-label">SVG変換結果</div>
+            </div>
+            <div id="canvas-preview" class="canvas-preview-container" style="display:none;">
+              <div class="preview-label">Canvas参照 (正しい表示)</div>
+              <canvas id="pdf-canvas"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- Log Panel -->
+        <div class="log-panel">
+          <div class="log-header">
+            <span class="log-title">変換ログ</span>
+            <span id="log-count" class="log-count-badge">0</span>
+          </div>
+          <div class="log-filters">
+            <button class="log-filter-btn active" data-filter="all">All</button>
+            <button class="log-filter-btn" data-filter="warning">Warnings</button>
+            <button class="log-filter-btn" data-filter="error">Errors</button>
+          </div>
+          <div id="log-entries" class="log-entries"></div>
+        </div>
+      </div>
+
+      <!-- Bottom Action Bar -->
+      <div class="action-bar">
+        <button id="download-btn" class="btn btn-primary">
+          <i class="fas fa-download"></i> SVGをダウンロード
+        </button>
+        <button id="dump-ops-btn" class="btn btn-secondary" title="デバッグ用: pdf.jsオペレータ一覧をJSON形式でダウンロード">
+          <i class="fas fa-bug"></i> オペレータダンプ
+        </button>
+        <button id="reconvert-btn" class="btn btn-secondary">
+          <i class="fas fa-redo"></i> 別のファイルを変換
+        </button>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Status Bar -->
+  <footer id="status-bar">
+    <div class="status-left">
+      <span id="file-info"></span>
+    </div>
+    <div class="status-center">
+      <span id="processing-status"></span>
+    </div>
+    <div class="status-right">
+      <span id="build-info">Build: 2026-04-04 13:00 JST</span>
+    </div>
+  </footer>
+
+  <script src="js/logger.js"></script>
+  <script src="js/pdf-parser.js"></script>
+  <script src="js/svg-converter.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
