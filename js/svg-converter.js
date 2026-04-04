@@ -298,6 +298,38 @@
     }
 
     // -------------------------------------------------------------------------
+    // Diagnostic: count operators for debug logging
+    // -------------------------------------------------------------------------
+    var opCounts = {};
+    var colorOpsLog = []; // capture first 20 color operations for debugging
+    for (var di = 0; di < fnArray.length; di++) {
+      var dName = opsMap[fnArray[di]] || ('unknown_' + fnArray[di]);
+      opCounts[dName] = (opCounts[dName] || 0) + 1;
+      // Capture color-related ops with args for debugging
+      if (colorOpsLog.length < 30 && (
+        dName.indexOf('Color') >= 0 || dName.indexOf('Fill') >= 0 ||
+        dName.indexOf('Stroke') >= 0 || dName.indexOf('Gray') >= 0 ||
+        dName === 'setGState'
+      )) {
+        var debugArgs = argsArray[di] || [];
+        var argStr;
+        try {
+          argStr = JSON.stringify(debugArgs).substring(0, 200);
+        } catch (e) {
+          argStr = '[complex]';
+        }
+        colorOpsLog.push(dName + '(' + argStr + ')');
+      }
+    }
+    // Log operator summary
+    var opSummary = Object.keys(opCounts).sort(function(a,b) { return opCounts[b] - opCounts[a]; })
+      .map(function(k) { return k + ':' + opCounts[k]; }).join(', ');
+    log('info', 'オペレータ統計', opSummary);
+    if (colorOpsLog.length > 0) {
+      log('info', '色関連オペレータ (最初の30件)', colorOpsLog.join('\n'));
+    }
+
+    // -------------------------------------------------------------------------
     // Process each operator
     // -------------------------------------------------------------------------
 
