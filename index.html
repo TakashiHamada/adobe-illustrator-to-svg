@@ -113,6 +113,10 @@
               <button id="fit-view-btn" class="icon-btn" title="フィット表示">
                 <i class="fas fa-expand"></i>
               </button>
+              <span class="toolbar-separator"></span>
+              <button id="toggle-canvas-btn" class="icon-btn" title="Canvas比較表示 (pdf.jsレンダリング)">
+                <i class="fas fa-columns"></i>
+              </button>
             </div>
             <div class="toolbar-group" id="page-selector-group" style="display:none;">
               <button id="prev-page-btn" class="icon-btn" title="前のページ">
@@ -124,7 +128,15 @@
               </button>
             </div>
           </div>
-          <div id="svg-preview" class="svg-preview-container"></div>
+          <div class="preview-split">
+            <div id="svg-preview" class="svg-preview-container">
+              <div class="preview-label">SVG変換結果</div>
+            </div>
+            <div id="canvas-preview" class="canvas-preview-container" style="display:none;">
+              <div class="preview-label">Canvas参照 (正しい表示)</div>
+              <canvas id="pdf-canvas"></canvas>
+            </div>
+          </div>
         </div>
 
         <!-- Log Panel -->
@@ -147,6 +159,9 @@
         <button id="download-btn" class="btn btn-primary">
           <i class="fas fa-download"></i> SVGをダウンロード
         </button>
+        <button id="dump-ops-btn" class="btn btn-secondary" title="デバッグ用: pdf.jsオペレータ一覧をJSON形式でダウンロード">
+          <i class="fas fa-bug"></i> オペレータダンプ
+        </button>
         <button id="reconvert-btn" class="btn btn-secondary">
           <i class="fas fa-redo"></i> 別のファイルを変換
         </button>
@@ -164,7 +179,7 @@
       <span id="processing-status"></span>
     </div>
     <div class="status-right">
-      <span id="build-info">Build: 2026-04-04 10:02 JST</span>
+      <span id="build-info">Build: 2026-04-04 10:29 JST</span>
     </div>
   </footer>
 

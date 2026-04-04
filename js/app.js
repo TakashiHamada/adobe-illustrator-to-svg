@@ -5,9 +5,12 @@
 window.App = {
   // State
   currentFile: null,
+  currentBuffer: null,  // keep ArrayBuffer for canvas rendering & dump
+  parsedDoc: null,       // keep parsed doc for operator dump
   conversionResult: null,
   currentPage: 0,
   zoomLevel: 1.0,
+  canvasVisible: false,
 
   // Cached DOM references
   _els: {},
@@ -55,6 +58,12 @@ window.App = {
       prevPageBtn: document.getElementById('prev-page-btn'),
       nextPageBtn: document.getElementById('next-page-btn'),
       pageIndicator: document.getElementById('page-indicator'),
+
+      // Canvas comparison
+      toggleCanvasBtn: document.getElementById('toggle-canvas-btn'),
+      canvasPreview: document.getElementById('canvas-preview'),
+      pdfCanvas: document.getElementById('pdf-canvas'),
+      dumpOpsBtn: document.getElementById('dump-ops-btn'),
 
       // Status bar
       fileInfo: document.getElementById('file-info'),
@@ -146,7 +155,21 @@ window.App = {
       });
     }
 
-    // 8. Page navigation
+    // 8. Canvas comparison toggle
+    if (this._els.toggleCanvasBtn) {
+      this._els.toggleCanvasBtn.addEventListener('click', function () {
+        self.toggleCanvasPreview();
+      });
+    }
+
+    // 8b. Operator dump button
+    if (this._els.dumpOpsBtn) {
+      this._els.dumpOpsBtn.addEventListener('click', function () {
+        self.downloadOperatorDump();
+      });
+    }
+
+    // 9. Page navigation
     if (this._els.prevPageBtn) {
       this._els.prevPageBtn.addEventListener('click', function () {
         if (self.currentPage > 0) {
@@ -254,10 +277,12 @@ window.App = {
 
     try {
       // Parse
+      self.currentBuffer = buffer;
       var parsed = await window.PDFParser.parse(buffer, function (pageNum, total) {
         var pct = (pageNum / total) * 50;
         self._setProgress(pct, 'PDFデータを読み込み中... (ページ ' + pageNum + '/' + total + ')');
       });
+      self.parsedDoc = parsed;
 
       // Convert
       self._setProgress(50, 'SVGに変換中...');
@@ -392,6 +417,116 @@ window.App = {
   },
 
   /**
+   * Toggle canvas preview (pdf.js rendering) alongside SVG.
+   */
+  toggleCanvasPreview: function () {
+    this.canvasVisible = !this.canvasVisible;
+    if (this._els.canvasPreview) {
+      this._els.canvasPreview.style.display = this.canvasVisible ? 'flex' : 'none';
+    }
+    if (this.canvasVisible) {
+      this.renderCanvasPreview();
+    }
+  },
+
+  /**
+   * Render the current page using pdf.js canvas rendering (the "correct" display).
+   */
+  renderCanvasPreview: async function () {
+    if (!this.currentBuffer || !this._els.pdfCanvas) return;
+
+    try {
+      var pdfDoc = await pdfjsLib.getDocument({ data: this.currentBuffer.slice(0) }).promise;
+      var page = await pdfDoc.getPage(this.currentPage + 1);
+      var scale = 1.5;
+      var viewport = page.getViewport({ scale: scale });
+
+      var canvas = this._els.pdfCanvas;
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+
+      var ctx = canvas.getContext('2d');
+      await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+    } catch (err) {
+      Logger.error('Canvas描画エラー: ' + err.message);
+    }
+  },
+
+  /**
+   * Download operator dump as JSON for debugging.
+   */
+  downloadOperatorDump: function () {
+    if (!this.parsedDoc || !this.parsedDoc.pages) {
+      alert('変換データがありません');
+      return;
+    }
+
+    var self = this;
+    var opsMap = {};
+    if (typeof pdfjsLib !== 'undefined' && pdfjsLib.OPS) {
+      for (var name in pdfjsLib.OPS) {
+        if (pdfjsLib.OPS.hasOwnProperty(name)) {
+          opsMap[pdfjsLib.OPS[name]] = name;
+        }
+      }
+    }
+
+    var dump = {
+      metadata: this.parsedDoc.metadata,
+      pages: this.parsedDoc.pages.map(function (page) {
+        var ops = page.operators;
+        var readable = [];
+        if (ops && ops.fnArray && ops.argsArray) {
+          for (var i = 0; i < ops.fnArray.length; i++) {
+            var fnId = ops.fnArray[i];
+            var opName = opsMap[fnId] || ('unknown_' + fnId);
+            var args = ops.argsArray[i];
+            // Serialize args safely (skip huge arrays like image data)
+            var safeArgs;
+            try {
+              safeArgs = JSON.parse(JSON.stringify(args, function (key, val) {
+                if (val instanceof Uint8Array || val instanceof Uint8ClampedArray) {
+                  return '[TypedArray length=' + val.length + ']';
+                }
+                if (Array.isArray(val) && val.length > 100) {
+                  return '[Array length=' + val.length + ']';
+                }
+                return val;
+              }));
+            } catch (e) {
+              safeArgs = '[unserializable]';
+            }
+            readable.push({ op: opName, id: fnId, args: safeArgs });
+          }
+        }
+        return {
+          pageNumber: page.pageNumber,
+          width: page.width,
+          height: page.height,
+          operatorCount: readable.length,
+          operators: readable,
+          textContentItems: page.textContent ? page.textContent.items.map(function (item) {
+            return { str: item.str, transform: item.transform, width: item.width, height: item.height };
+          }) : []
+        };
+      })
+    };
+
+    var json = JSON.stringify(dump, null, 2);
+    var blob = new Blob([json], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+
+    var baseName = this.currentFile ? this.currentFile.name.replace(/\.ai$/i, '') : 'dump';
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = baseName + '_operators.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  },
+
+  /**
    * Download the current SVG page.
    */
   downloadSVG: function () {
@@ -483,9 +618,12 @@ window.App = {
    */
   reset: function () {
     this.currentFile = null;
+    this.currentBuffer = null;
+    this.parsedDoc = null;
     this.conversionResult = null;
     this.currentPage = 0;
     this.zoomLevel = 1.0;
+    this.canvasVisible = false;
 
     // Clear file input
     if (this._els.fileInput) {
@@ -519,6 +657,11 @@ window.App = {
     // Hide page selector
     if (this._els.pageSelectorGroup) {
       this._els.pageSelectorGroup.style.display = 'none';
+    }
+
+    // Hide canvas preview
+    if (this._els.canvasPreview) {
+      this._els.canvasPreview.style.display = 'none';
     }
 
     this.showScreen('upload-screen');
