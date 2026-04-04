@@ -85,7 +85,7 @@
     if (!args || args.length === 0) return [];
     // If first arg is a TypedArray or array-like with numeric indexed values
     var first = args[0];
-    if (first !== null && typeof first === 'object' && typeof first.length === 'number' && first.length > 1) {
+    if (first !== null && typeof first === 'object' && typeof first.length === 'number' && first.length > 0) {
       // It's a TypedArray or Array — extract its values
       var result = [];
       for (var i = 0; i < first.length; i++) {
@@ -95,6 +95,27 @@
     }
     // Already individual numbers
     return Array.prototype.slice.call(args);
+  }
+
+  /**
+   * Convert RGB values to 0-255 range, auto-detecting whether input is 0-1 or 0-255.
+   * pdf.js may pass colors as Float32Array (0-1) or Uint8Array (0-255).
+   */
+  function toRgb255(r, g, b) {
+    if (r > 1 || g > 1 || b > 1) {
+      // Already in 0-255 range
+      return { r: r, g: g, b: b };
+    }
+    // 0-1 range — scale to 0-255
+    return { r: r * 255, g: g * 255, b: b * 255 };
+  }
+
+  /**
+   * Convert a gray value to 0-255, auto-detecting range.
+   */
+  function toGray255(v) {
+    if (v > 1) return v;
+    return v * 255;
   }
 
   // ---------------------------------------------------------------------------
@@ -355,13 +376,18 @@
         var argStr;
         try {
           // Convert TypedArrays to plain arrays for readable JSON output
-          var safeArgs = debugArgs.map(function(a) {
+          var safeArgs = [];
+          for (var sai = 0; sai < debugArgs.length; sai++) {
+            var a = debugArgs[sai];
             if (a && typeof a === 'object' && typeof a.length === 'number' && !(a instanceof Array)) {
-              return Array.from(a);
+              // TypedArray: show type name and values
+              var typeName = a.constructor ? a.constructor.name : 'TypedArray';
+              safeArgs.push(typeName + '[' + Array.from(a).join(',') + ']');
+            } else {
+              safeArgs.push(a);
             }
-            return a;
-          });
-          argStr = JSON.stringify(safeArgs).substring(0, 200);
+          }
+          argStr = JSON.stringify(safeArgs).substring(0, 300);
         } catch (e) {
           argStr = '[complex]';
         }
@@ -526,26 +552,28 @@
         // ----- Color -----
         case 'setFillRGBColor': {
           var frgbArgs = normalizeColorArgs(args);
-          state.fillColor = rgbToHex(frgbArgs[0] * 255, frgbArgs[1] * 255, frgbArgs[2] * 255);
+          var frgb = toRgb255(frgbArgs[0], frgbArgs[1], frgbArgs[2]);
+          state.fillColor = rgbToHex(frgb.r, frgb.g, frgb.b);
           break;
         }
 
         case 'setStrokeRGBColor': {
           var srgbArgs = normalizeColorArgs(args);
-          state.strokeColor = rgbToHex(srgbArgs[0] * 255, srgbArgs[1] * 255, srgbArgs[2] * 255);
+          var srgb2 = toRgb255(srgbArgs[0], srgbArgs[1], srgbArgs[2]);
+          state.strokeColor = rgbToHex(srgb2.r, srgb2.g, srgb2.b);
           break;
         }
 
         case 'setFillGray': {
           var fgArgs = normalizeColorArgs(args);
-          var gf = Math.round(fgArgs[0] * 255);
+          var gf = Math.round(toGray255(fgArgs[0]));
           state.fillColor = rgbToHex(gf, gf, gf);
           break;
         }
 
         case 'setStrokeGray': {
           var sgArgs = normalizeColorArgs(args);
-          var gs = Math.round(sgArgs[0] * 255);
+          var gs = Math.round(toGray255(sgArgs[0]));
           state.strokeColor = rgbToHex(gs, gs, gs);
           break;
         }
@@ -580,9 +608,10 @@
             var fc4 = cmykToRgb(fcArgs[0], fcArgs[1], fcArgs[2], fcArgs[3]);
             state.fillColor = rgbToHex(fc4.r, fc4.g, fc4.b);
           } else if (fcArgs.length >= 3) {
-            state.fillColor = rgbToHex(fcArgs[0] * 255, fcArgs[1] * 255, fcArgs[2] * 255);
+            var fc3 = toRgb255(fcArgs[0], fcArgs[1], fcArgs[2]);
+            state.fillColor = rgbToHex(fc3.r, fc3.g, fc3.b);
           } else if (fcArgs.length >= 1) {
-            var gfc = Math.round(fcArgs[0] * 255);
+            var gfc = Math.round(toGray255(fcArgs[0]));
             state.fillColor = rgbToHex(gfc, gfc, gfc);
           }
           break;
@@ -594,9 +623,10 @@
             var sc4 = cmykToRgb(scArgs[0], scArgs[1], scArgs[2], scArgs[3]);
             state.strokeColor = rgbToHex(sc4.r, sc4.g, sc4.b);
           } else if (scArgs.length >= 3) {
-            state.strokeColor = rgbToHex(scArgs[0] * 255, scArgs[1] * 255, scArgs[2] * 255);
+            var sc3 = toRgb255(scArgs[0], scArgs[1], scArgs[2]);
+            state.strokeColor = rgbToHex(sc3.r, sc3.g, sc3.b);
           } else if (scArgs.length >= 1) {
-            var gsc = Math.round(scArgs[0] * 255);
+            var gsc = Math.round(toGray255(scArgs[0]));
             state.strokeColor = rgbToHex(gsc, gsc, gsc);
           }
           break;
@@ -608,9 +638,10 @@
             var fcn4 = cmykToRgb(fcnArgs[0], fcnArgs[1], fcnArgs[2], fcnArgs[3]);
             state.fillColor = rgbToHex(fcn4.r, fcn4.g, fcn4.b);
           } else if (fcnArgs.length >= 3) {
-            state.fillColor = rgbToHex(fcnArgs[0] * 255, fcnArgs[1] * 255, fcnArgs[2] * 255);
+            var fcn3 = toRgb255(fcnArgs[0], fcnArgs[1], fcnArgs[2]);
+            state.fillColor = rgbToHex(fcn3.r, fcn3.g, fcn3.b);
           } else if (fcnArgs.length >= 1 && typeof fcnArgs[0] === 'number') {
-            var gfcn = Math.round(fcnArgs[0] * 255);
+            var gfcn = Math.round(toGray255(fcnArgs[0]));
             state.fillColor = rgbToHex(gfcn, gfcn, gfcn);
           }
           break;
@@ -622,9 +653,10 @@
             var scn4 = cmykToRgb(scnArgs[0], scnArgs[1], scnArgs[2], scnArgs[3]);
             state.strokeColor = rgbToHex(scn4.r, scn4.g, scn4.b);
           } else if (scnArgs.length >= 3) {
-            state.strokeColor = rgbToHex(scnArgs[0] * 255, scnArgs[1] * 255, scnArgs[2] * 255);
+            var scn3 = toRgb255(scnArgs[0], scnArgs[1], scnArgs[2]);
+            state.strokeColor = rgbToHex(scn3.r, scn3.g, scn3.b);
           } else if (scnArgs.length >= 1 && typeof scnArgs[0] === 'number') {
-            var gscn = Math.round(scnArgs[0] * 255);
+            var gscn = Math.round(toGray255(scnArgs[0]));
             state.strokeColor = rgbToHex(gscn, gscn, gscn);
           }
           break;
@@ -898,30 +930,59 @@
 
     function handleConstructPath(ops, pathArgs) {
       var argIdx = 0;
+      // Track current point for curveTo2 (PDF 'v' operator: cp1 = current point)
+      var cpx = 0, cpy = 0;
+      // Track subpath start for closePath
+      var spx = 0, spy = 0;
+
       for (var ci = 0; ci < ops.length; ci++) {
         var op = ops[ci];
         if (op === PATH_OPS_MOVE_TO) {
-          currentPath += 'M' + r(pathArgs[argIdx]) + ' ' + r(pathArgs[argIdx + 1]) + ' ';
+          cpx = pathArgs[argIdx];
+          cpy = pathArgs[argIdx + 1];
+          spx = cpx; spy = cpy;
+          currentPath += 'M' + r(cpx) + ' ' + r(cpy) + ' ';
           argIdx += 2;
         } else if (op === PATH_OPS_LINE_TO) {
-          currentPath += 'L' + r(pathArgs[argIdx]) + ' ' + r(pathArgs[argIdx + 1]) + ' ';
+          cpx = pathArgs[argIdx];
+          cpy = pathArgs[argIdx + 1];
+          currentPath += 'L' + r(cpx) + ' ' + r(cpy) + ' ';
           argIdx += 2;
         } else if (op === PATH_OPS_CURVE_TO) {
+          // C cp1x cp1y cp2x cp2y endx endy
+          var endx = pathArgs[argIdx + 4];
+          var endy = pathArgs[argIdx + 5];
           currentPath += 'C' + r(pathArgs[argIdx]) + ' ' + r(pathArgs[argIdx + 1]) + ' ' +
                          r(pathArgs[argIdx + 2]) + ' ' + r(pathArgs[argIdx + 3]) + ' ' +
-                         r(pathArgs[argIdx + 4]) + ' ' + r(pathArgs[argIdx + 5]) + ' ';
+                         r(endx) + ' ' + r(endy) + ' ';
+          cpx = endx; cpy = endy;
           argIdx += 6;
         } else if (op === PATH_OPS_CURVE_TO2) {
-          currentPath += 'S' + r(pathArgs[argIdx]) + ' ' + r(pathArgs[argIdx + 1]) + ' ' +
-                         r(pathArgs[argIdx + 2]) + ' ' + r(pathArgs[argIdx + 3]) + ' ';
+          // PDF 'v' operator: cp1 = current point, cp2 = (x2,y2), end = (x3,y3)
+          // Must use full C command (SVG S is reflection-based, NOT current point)
+          var v_cp2x = pathArgs[argIdx];
+          var v_cp2y = pathArgs[argIdx + 1];
+          var v_endx = pathArgs[argIdx + 2];
+          var v_endy = pathArgs[argIdx + 3];
+          currentPath += 'C' + r(cpx) + ' ' + r(cpy) + ' ' +
+                         r(v_cp2x) + ' ' + r(v_cp2y) + ' ' +
+                         r(v_endx) + ' ' + r(v_endy) + ' ';
+          cpx = v_endx; cpy = v_endy;
           argIdx += 4;
         } else if (op === PATH_OPS_CURVE_TO3) {
-          currentPath += 'C' + r(pathArgs[argIdx]) + ' ' + r(pathArgs[argIdx + 1]) + ' ' +
-                         r(pathArgs[argIdx + 2]) + ' ' + r(pathArgs[argIdx + 3]) + ' ' +
-                         r(pathArgs[argIdx + 2]) + ' ' + r(pathArgs[argIdx + 3]) + ' ';
+          // PDF 'y' operator: cp1 = (x1,y1), cp2 = endpoint, end = (x3,y3)
+          var y_cp1x = pathArgs[argIdx];
+          var y_cp1y = pathArgs[argIdx + 1];
+          var y_endx = pathArgs[argIdx + 2];
+          var y_endy = pathArgs[argIdx + 3];
+          currentPath += 'C' + r(y_cp1x) + ' ' + r(y_cp1y) + ' ' +
+                         r(y_endx) + ' ' + r(y_endy) + ' ' +
+                         r(y_endx) + ' ' + r(y_endy) + ' ';
+          cpx = y_endx; cpy = y_endy;
           argIdx += 4;
         } else if (op === PATH_OPS_CLOSE_PATH) {
           currentPath += 'Z ';
+          cpx = spx; cpy = spy;
         } else if (op === PATH_OPS_RECTANGLE) {
           var cx = pathArgs[argIdx];
           var cy = pathArgs[argIdx + 1];
@@ -931,6 +992,8 @@
                          'L' + r(cx + cw) + ' ' + r(cy) + ' ' +
                          'L' + r(cx + cw) + ' ' + r(cy + ch) + ' ' +
                          'L' + r(cx) + ' ' + r(cy + ch) + ' Z ';
+          cpx = cx; cpy = cy;  // closePath returns to start
+          spx = cx; spy = cy;
           argIdx += 4;
         } else {
           log('warning', 'constructPath内の未知のサブオペレータ: ' + op);
