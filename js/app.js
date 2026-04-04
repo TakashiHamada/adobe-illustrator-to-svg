@@ -195,9 +195,9 @@ window.App = {
       return;
     }
 
-    // Validate file size (300 MB max)
-    if (file.size > 300 * 1024 * 1024) {
-      alert('ファイルサイズが300MBを超えています');
+    // Validate file size (500 MB max)
+    if (file.size > 500 * 1024 * 1024) {
+      alert('ファイルサイズが500MBを超えています');
       return;
     }
 
