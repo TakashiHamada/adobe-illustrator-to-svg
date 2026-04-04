@@ -321,6 +321,23 @@
     }
 
     // -------------------------------------------------------------------------
+    // constructPath sub-op codes for pdf.js v3+
+    //
+    // IMPORTANT: The sub-op codes inside constructPath are NOT the same as
+    // pdfjsLib.OPS.* constants. pdf.js uses internal PathOPS codes:
+    //   13 = moveTo, 14 = lineTo, 15 = curveTo (bezierCurveTo),
+    //   16 = curveTo2, 17 = curveTo3, 18 = closePath, 19 = rectangle
+    // -------------------------------------------------------------------------
+
+    var PATH_OPS_MOVE_TO = 13;
+    var PATH_OPS_LINE_TO = 14;
+    var PATH_OPS_CURVE_TO = 15;
+    var PATH_OPS_CURVE_TO2 = 16;
+    var PATH_OPS_CURVE_TO3 = 17;
+    var PATH_OPS_CLOSE_PATH = 18;
+    var PATH_OPS_RECTANGLE = 19;
+
+    // -------------------------------------------------------------------------
     // Diagnostic: count operators for debug logging
     // -------------------------------------------------------------------------
     var opCounts = {};
@@ -755,7 +772,8 @@
         // ----- Operators we intentionally ignore -----
         case 'constructPath':
           // pdf.js v3+ may combine multiple path ops into one constructPath call
-          if (args.length >= 2 && Array.isArray(args[0]) && Array.isArray(args[1])) {
+          // args[0] = sub-op codes, args[1] = coordinates (may be Array or TypedArray)
+          if (args.length >= 2 && args[0] && args[0].length > 0 && args[1]) {
             handleConstructPath(args[0], args[1]);
           }
           break;
@@ -877,23 +895,6 @@
         }
       }
     }
-
-    // -------------------------------------------------------------------------
-    // constructPath handler for pdf.js v3+
-    //
-    // IMPORTANT: The sub-op codes inside constructPath are NOT the same as
-    // pdfjsLib.OPS.* constants. pdf.js uses internal PathOPS codes:
-    //   13 = moveTo, 14 = lineTo, 15 = curveTo (bezierCurveTo),
-    //   16 = curveTo2, 17 = curveTo3, 18 = closePath, 19 = rectangle
-    // -------------------------------------------------------------------------
-
-    var PATH_OPS_MOVE_TO = 13;
-    var PATH_OPS_LINE_TO = 14;
-    var PATH_OPS_CURVE_TO = 15;
-    var PATH_OPS_CURVE_TO2 = 16;
-    var PATH_OPS_CURVE_TO3 = 17;
-    var PATH_OPS_CLOSE_PATH = 18;
-    var PATH_OPS_RECTANGLE = 19;
 
     function handleConstructPath(ops, pathArgs) {
       var argIdx = 0;
