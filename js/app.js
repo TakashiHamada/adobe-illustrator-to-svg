@@ -488,6 +488,17 @@ window.App = {
                 if (val instanceof Uint8Array || val instanceof Uint8ClampedArray) {
                   return '[TypedArray length=' + val.length + ']';
                 }
+                // Convert Float32Array/Float64Array to readable plain arrays
+                if (val instanceof Float32Array || val instanceof Float64Array) {
+                  return Array.from(val);
+                }
+                // Handle any other TypedArrays
+                if (ArrayBuffer.isView(val) && !(val instanceof DataView)) {
+                  if (val.length > 100) {
+                    return '[TypedArray length=' + val.length + ']';
+                  }
+                  return Array.from(val);
+                }
                 if (Array.isArray(val) && val.length > 100) {
                   return '[Array length=' + val.length + ']';
                 }

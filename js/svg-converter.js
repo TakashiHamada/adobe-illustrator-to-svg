@@ -74,6 +74,29 @@
     return Math.round(n * 1000) / 1000;
   }
 
+  /**
+   * Normalize color arguments from pdf.js.
+   * pdf.js may pass color values as:
+   *   - Individual numbers: args = [r, g, b] or [c, m, y, k]
+   *   - A single TypedArray: args = [Float32Array([r, g, b])]
+   * Returns a plain array of numbers.
+   */
+  function normalizeColorArgs(args) {
+    if (!args || args.length === 0) return [];
+    // If first arg is a TypedArray or array-like with numeric indexed values
+    var first = args[0];
+    if (first !== null && typeof first === 'object' && typeof first.length === 'number' && first.length > 1) {
+      // It's a TypedArray or Array — extract its values
+      var result = [];
+      for (var i = 0; i < first.length; i++) {
+        result.push(first[i]);
+      }
+      return result;
+    }
+    // Already individual numbers
+    return Array.prototype.slice.call(args);
+  }
+
   // ---------------------------------------------------------------------------
   // Default graphics state
   // ---------------------------------------------------------------------------
@@ -314,7 +337,14 @@
         var debugArgs = argsArray[di] || [];
         var argStr;
         try {
-          argStr = JSON.stringify(debugArgs).substring(0, 200);
+          // Convert TypedArrays to plain arrays for readable JSON output
+          var safeArgs = debugArgs.map(function(a) {
+            if (a && typeof a === 'object' && typeof a.length === 'number' && !(a instanceof Array)) {
+              return Array.from(a);
+            }
+            return a;
+          });
+          argStr = JSON.stringify(safeArgs).substring(0, 200);
         } catch (e) {
           argStr = '[complex]';
         }
@@ -477,95 +507,111 @@
           break;
 
         // ----- Color -----
-        case 'setFillRGBColor':
-          state.fillColor = rgbToHex(args[0] * 255, args[1] * 255, args[2] * 255);
+        case 'setFillRGBColor': {
+          var frgbArgs = normalizeColorArgs(args);
+          state.fillColor = rgbToHex(frgbArgs[0] * 255, frgbArgs[1] * 255, frgbArgs[2] * 255);
           break;
+        }
 
-        case 'setStrokeRGBColor':
-          state.strokeColor = rgbToHex(args[0] * 255, args[1] * 255, args[2] * 255);
+        case 'setStrokeRGBColor': {
+          var srgbArgs = normalizeColorArgs(args);
+          state.strokeColor = rgbToHex(srgbArgs[0] * 255, srgbArgs[1] * 255, srgbArgs[2] * 255);
           break;
+        }
 
-        case 'setFillGray':
-          var gf = Math.round(args[0] * 255);
+        case 'setFillGray': {
+          var fgArgs = normalizeColorArgs(args);
+          var gf = Math.round(fgArgs[0] * 255);
           state.fillColor = rgbToHex(gf, gf, gf);
           break;
+        }
 
-        case 'setStrokeGray':
-          var gs = Math.round(args[0] * 255);
+        case 'setStrokeGray': {
+          var sgArgs = normalizeColorArgs(args);
+          var gs = Math.round(sgArgs[0] * 255);
           state.strokeColor = rgbToHex(gs, gs, gs);
           break;
+        }
 
-        case 'setFillCMYKColor':
-          if (args.length >= 4) {
-            var frgb = cmykToRgb(args[0], args[1], args[2], args[3]);
+        case 'setFillCMYKColor': {
+          var fcmykArgs = normalizeColorArgs(args);
+          if (fcmykArgs.length >= 4) {
+            var frgb = cmykToRgb(fcmykArgs[0], fcmykArgs[1], fcmykArgs[2], fcmykArgs[3]);
             state.fillColor = rgbToHex(frgb.r, frgb.g, frgb.b);
           }
           break;
+        }
 
-        case 'setStrokeCMYKColor':
-          if (args.length >= 4) {
-            var srgb = cmykToRgb(args[0], args[1], args[2], args[3]);
+        case 'setStrokeCMYKColor': {
+          var scmykArgs = normalizeColorArgs(args);
+          if (scmykArgs.length >= 4) {
+            var srgb = cmykToRgb(scmykArgs[0], scmykArgs[1], scmykArgs[2], scmykArgs[3]);
             state.strokeColor = rgbToHex(srgb.r, srgb.g, srgb.b);
           }
           break;
+        }
 
         case 'setFillColorSpace':
-          // Noted; actual color set by setFillColor
           break;
 
         case 'setStrokeColorSpace':
-          // Noted; actual color set by setStrokeColor
           break;
 
-        case 'setFillColor':
-          if (args.length >= 4) {
-            var fc4 = cmykToRgb(args[0], args[1], args[2], args[3]);
+        case 'setFillColor': {
+          var fcArgs = normalizeColorArgs(args);
+          if (fcArgs.length >= 4) {
+            var fc4 = cmykToRgb(fcArgs[0], fcArgs[1], fcArgs[2], fcArgs[3]);
             state.fillColor = rgbToHex(fc4.r, fc4.g, fc4.b);
-          } else if (args.length >= 3) {
-            state.fillColor = rgbToHex(args[0] * 255, args[1] * 255, args[2] * 255);
-          } else if (args.length >= 1) {
-            var gfc = Math.round(args[0] * 255);
+          } else if (fcArgs.length >= 3) {
+            state.fillColor = rgbToHex(fcArgs[0] * 255, fcArgs[1] * 255, fcArgs[2] * 255);
+          } else if (fcArgs.length >= 1) {
+            var gfc = Math.round(fcArgs[0] * 255);
             state.fillColor = rgbToHex(gfc, gfc, gfc);
           }
           break;
+        }
 
-        case 'setStrokeColor':
-          if (args.length >= 4) {
-            var sc4 = cmykToRgb(args[0], args[1], args[2], args[3]);
+        case 'setStrokeColor': {
+          var scArgs = normalizeColorArgs(args);
+          if (scArgs.length >= 4) {
+            var sc4 = cmykToRgb(scArgs[0], scArgs[1], scArgs[2], scArgs[3]);
             state.strokeColor = rgbToHex(sc4.r, sc4.g, sc4.b);
-          } else if (args.length >= 3) {
-            state.strokeColor = rgbToHex(args[0] * 255, args[1] * 255, args[2] * 255);
-          } else if (args.length >= 1) {
-            var gsc = Math.round(args[0] * 255);
+          } else if (scArgs.length >= 3) {
+            state.strokeColor = rgbToHex(scArgs[0] * 255, scArgs[1] * 255, scArgs[2] * 255);
+          } else if (scArgs.length >= 1) {
+            var gsc = Math.round(scArgs[0] * 255);
             state.strokeColor = rgbToHex(gsc, gsc, gsc);
           }
           break;
+        }
 
-        case 'setFillColorN':
-          // SCN operator - used for ICC-based, spot colors, patterns
-          if (args.length >= 4) {
-            var fcn4 = cmykToRgb(args[0], args[1], args[2], args[3]);
+        case 'setFillColorN': {
+          var fcnArgs = normalizeColorArgs(args);
+          if (fcnArgs.length >= 4) {
+            var fcn4 = cmykToRgb(fcnArgs[0], fcnArgs[1], fcnArgs[2], fcnArgs[3]);
             state.fillColor = rgbToHex(fcn4.r, fcn4.g, fcn4.b);
-          } else if (args.length >= 3) {
-            state.fillColor = rgbToHex(args[0] * 255, args[1] * 255, args[2] * 255);
-          } else if (args.length >= 1 && typeof args[0] === 'number') {
-            var gfcn = Math.round(args[0] * 255);
+          } else if (fcnArgs.length >= 3) {
+            state.fillColor = rgbToHex(fcnArgs[0] * 255, fcnArgs[1] * 255, fcnArgs[2] * 255);
+          } else if (fcnArgs.length >= 1 && typeof fcnArgs[0] === 'number') {
+            var gfcn = Math.round(fcnArgs[0] * 255);
             state.fillColor = rgbToHex(gfcn, gfcn, gfcn);
           }
           break;
+        }
 
-        case 'setStrokeColorN':
-          // SCN operator for stroke
-          if (args.length >= 4) {
-            var scn4 = cmykToRgb(args[0], args[1], args[2], args[3]);
+        case 'setStrokeColorN': {
+          var scnArgs = normalizeColorArgs(args);
+          if (scnArgs.length >= 4) {
+            var scn4 = cmykToRgb(scnArgs[0], scnArgs[1], scnArgs[2], scnArgs[3]);
             state.strokeColor = rgbToHex(scn4.r, scn4.g, scn4.b);
-          } else if (args.length >= 3) {
-            state.strokeColor = rgbToHex(args[0] * 255, args[1] * 255, args[2] * 255);
-          } else if (args.length >= 1 && typeof args[0] === 'number') {
-            var gscn = Math.round(args[0] * 255);
+          } else if (scnArgs.length >= 3) {
+            state.strokeColor = rgbToHex(scnArgs[0] * 255, scnArgs[1] * 255, scnArgs[2] * 255);
+          } else if (scnArgs.length >= 1 && typeof scnArgs[0] === 'number') {
+            var gscn = Math.round(scnArgs[0] * 255);
             state.strokeColor = rgbToHex(gscn, gscn, gscn);
           }
           break;
+        }
 
         // ----- Opacity / ExtGState -----
         case 'setGState':
@@ -834,35 +880,48 @@
 
     // -------------------------------------------------------------------------
     // constructPath handler for pdf.js v3+
+    //
+    // IMPORTANT: The sub-op codes inside constructPath are NOT the same as
+    // pdfjsLib.OPS.* constants. pdf.js uses internal PathOPS codes:
+    //   13 = moveTo, 14 = lineTo, 15 = curveTo (bezierCurveTo),
+    //   16 = curveTo2, 17 = curveTo3, 18 = closePath, 19 = rectangle
     // -------------------------------------------------------------------------
 
+    var PATH_OPS_MOVE_TO = 13;
+    var PATH_OPS_LINE_TO = 14;
+    var PATH_OPS_CURVE_TO = 15;
+    var PATH_OPS_CURVE_TO2 = 16;
+    var PATH_OPS_CURVE_TO3 = 17;
+    var PATH_OPS_CLOSE_PATH = 18;
+    var PATH_OPS_RECTANGLE = 19;
+
     function handleConstructPath(ops, pathArgs) {
-      var OPS = pdfjsLib.OPS;
       var argIdx = 0;
       for (var ci = 0; ci < ops.length; ci++) {
         var op = ops[ci];
-        if (op === OPS.moveTo) {
+        if (op === PATH_OPS_MOVE_TO) {
           currentPath += 'M' + r(pathArgs[argIdx]) + ' ' + r(pathArgs[argIdx + 1]) + ' ';
           argIdx += 2;
-        } else if (op === OPS.lineTo) {
+        } else if (op === PATH_OPS_LINE_TO) {
           currentPath += 'L' + r(pathArgs[argIdx]) + ' ' + r(pathArgs[argIdx + 1]) + ' ';
           argIdx += 2;
-        } else if (op === OPS.curveTo) {
+        } else if (op === PATH_OPS_CURVE_TO) {
           currentPath += 'C' + r(pathArgs[argIdx]) + ' ' + r(pathArgs[argIdx + 1]) + ' ' +
                          r(pathArgs[argIdx + 2]) + ' ' + r(pathArgs[argIdx + 3]) + ' ' +
                          r(pathArgs[argIdx + 4]) + ' ' + r(pathArgs[argIdx + 5]) + ' ';
           argIdx += 6;
-        } else if (op === OPS.curveTo2) {
+        } else if (op === PATH_OPS_CURVE_TO2) {
           currentPath += 'S' + r(pathArgs[argIdx]) + ' ' + r(pathArgs[argIdx + 1]) + ' ' +
                          r(pathArgs[argIdx + 2]) + ' ' + r(pathArgs[argIdx + 3]) + ' ';
           argIdx += 4;
-        } else if (op === OPS.curveTo3) {
-          currentPath += 'Q' + r(pathArgs[argIdx]) + ' ' + r(pathArgs[argIdx + 1]) + ' ' +
+        } else if (op === PATH_OPS_CURVE_TO3) {
+          currentPath += 'C' + r(pathArgs[argIdx]) + ' ' + r(pathArgs[argIdx + 1]) + ' ' +
+                         r(pathArgs[argIdx + 2]) + ' ' + r(pathArgs[argIdx + 3]) + ' ' +
                          r(pathArgs[argIdx + 2]) + ' ' + r(pathArgs[argIdx + 3]) + ' ';
           argIdx += 4;
-        } else if (op === OPS.closePath) {
+        } else if (op === PATH_OPS_CLOSE_PATH) {
           currentPath += 'Z ';
-        } else if (op === OPS.rectangle) {
+        } else if (op === PATH_OPS_RECTANGLE) {
           var cx = pathArgs[argIdx];
           var cy = pathArgs[argIdx + 1];
           var cw = pathArgs[argIdx + 2];
@@ -872,6 +931,8 @@
                          'L' + r(cx + cw) + ' ' + r(cy + ch) + ' ' +
                          'L' + r(cx) + ' ' + r(cy + ch) + ' Z ';
           argIdx += 4;
+        } else {
+          log('warning', 'constructPath内の未知のサブオペレータ: ' + op);
         }
       }
     }
